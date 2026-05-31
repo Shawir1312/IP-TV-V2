@@ -101,8 +101,14 @@ if ($is_m3u8) {
         } else {
             // It's a URL (variant playlist or TS chunk)
             $absolute_url = rel2abs($line, $target_url);
-            $proxied_url = "proxy_stream.php?url=" . urlencode(base64_encode($absolute_url));
-            $output .= $proxied_url . "\n";
+            if (stripos($absolute_url, '.m3u8') !== false) {
+                // If it's a sub-playlist, we still proxy it to rewrite the URLs inside it
+                $proxied_url = "proxy_stream.php?url=" . urlencode(base64_encode($absolute_url));
+                $output .= $proxied_url . "\n";
+            } else {
+                // To save server bandwidth, point directly to the stream source instead of proxying TS chunks
+                $output .= $absolute_url . "\n";
+            }
         }
     }
 
@@ -113,37 +119,9 @@ if ($is_m3u8) {
 
 } else {
     // --- TS CHUNK / RAW STREAM RELAY MODE ---
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $target_url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
-    curl_setopt($ch, CURLOPT_HEADER, false);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-    curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) VLC/3.0.18');
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 0); // No timeout for continuous streams
-    
-    header('Access-Control-Allow-Origin: *');
-    header('Cache-Control: no-cache, no-store, must-revalidate');
-
-    // Pass through Content-Type from the source
-    curl_setopt($ch, CURLOPT_HEADERFUNCTION, function($curl, $header) {
-        if (stripos($header, 'Content-Type:') === 0) {
-            header(trim($header));
-        }
-        return strlen($header);
-    });
-
-    // Write directly to output buffer (which is turned off, so it streams directly)
-    curl_setopt($ch, CURLOPT_WRITEFUNCTION, function($ch, $data) {
-        if (connection_aborted()) return 0; // Abort if client disconnects
-        echo $data;
-        flush();
-        return strlen($data);
-    });
-
-    curl_exec($ch);
-    curl_close($ch);
+    // Redirect directly to the source to save server bandwidth
+    header("Location: " . $target_url);
+    exit;
 }
 
 if ($is_main_request && $token) {

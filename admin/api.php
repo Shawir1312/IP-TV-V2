@@ -18,6 +18,9 @@ if ($action === 'get_channel' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $stmt->execute();
     $row = $stmt->fetch();
     if ($row) {
+        $stmt2 = $pdo->query("SELECT setting_key, setting_value FROM global_settings");
+        $settings = $stmt2->fetchAll(PDO::FETCH_KEY_PAIR);
+        $row['settings'] = $settings;
         echo json_encode(['status' => 'ok', 'data' => $row]);
     } else {
         http_response_code(404);
@@ -37,7 +40,7 @@ if (empty($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true
 function enforce_csrf() {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $data = json_decode(file_get_contents('php://input'), true);
-        $token = $data['csrf_token'] ?? ($_POST['csrf_token'] ?? '');
+        $token = (is_array($data) && isset($data['csrf_token'])) ? $data['csrf_token'] : ($_POST['csrf_token'] ?? '');
         verify_csrf_token($token);
     }
 }
@@ -115,6 +118,35 @@ switch ($action) {
             echo json_encode(['status' => 'ok', 'message' => 'Channel updated']);
         } else {
             echo json_encode(['status' => 'error', 'message' => 'Failed to update channel']);
+        }
+        break;
+
+    case 'save_settings':
+        enforce_csrf();
+        $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
+        $frame_mode = trim($input['frame_mode'] ?? 'off');
+        $frame_timer_on = trim($input['frame_timer_on'] ?? '1');
+        $frame_timer_off = trim($input['frame_timer_off'] ?? '10');
+
+        $pdo = get_db();
+        
+        // Handle file upload
+        if (isset($_FILES['frame_image']) && $_FILES['frame_image']['error'] === UPLOAD_ERR_OK) {
+            $tmpName = $_FILES['frame_image']['tmp_name'];
+            $dest = __DIR__ . '/../frame.png';
+            $imageInfo = @getimagesize($tmpName);
+            if ($imageInfo !== false) {
+                move_uploaded_file($tmpName, $dest);
+                $stmt = $pdo->prepare("REPLACE INTO global_settings (setting_key, setting_value) VALUES ('frame_updated_at', ?)");
+                $stmt->execute([time()]);
+            }
+        }
+
+        $stmt = $pdo->prepare("REPLACE INTO global_settings (setting_key, setting_value) VALUES ('frame_mode', ?), ('frame_timer_on', ?), ('frame_timer_off', ?)");
+        if ($stmt->execute([$frame_mode, $frame_timer_on, $frame_timer_off])) {
+            echo json_encode(['status' => 'ok', 'message' => 'Settings updated']);
+        } else {
+            echo json_encode(['status' => 'error', 'message' => 'Failed to update settings']);
         }
         break;
 

@@ -33,10 +33,38 @@
             position: relative;
         }
 
+        :root {
+            /* Area transparan bingkai (Bisa disesuaikan jika kurang pas) */
+            --frame-top: 17%;
+            --frame-left: 14%;
+            --frame-width: 72%;
+            --frame-height: 66%;
+        }
+
+        #video-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
         video {
+            position: absolute;
+            top: 0;
+            left: 0;
             width: 100%;
             height: 100%;
             object-fit: contain;
+            transition: all 0.5s ease-in-out;
+        }
+
+        video.video-framed {
+            top: var(--frame-top);
+            left: var(--frame-left);
+            width: var(--frame-width);
+            height: var(--frame-height);
         }
 
         #overlay {
@@ -94,6 +122,18 @@
                 opacity: 1;
             }
         }
+
+        #video-frame {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 15;
+            display: none;
+            object-fit: contain;
+        }
     </style>
 </head>
 
@@ -108,6 +148,7 @@
             <h3>⚠️ Stream Diperbarui</h3>
             <p>Admin sedang mengganti channel. Player akan memuat ulang...</p>
         </div>
+        <img id="video-frame" src="frame.png" alt="" onerror="this.style.display='none';">
         <video id="video-player" controls autoplay playsinline></video>
     </div>
 
@@ -176,6 +217,69 @@
             }
         }
 
+        let frameMode = 'off';
+        let frameTimerOn = 1;
+        let frameTimerOff = 10;
+        let frameCycleTimeout = null;
+        let currentSettingsStr = '';
+
+        function applyFrameSettings(settings) {
+            const newSettingsStr = JSON.stringify(settings);
+            if (currentSettingsStr === newSettingsStr) return; // No change
+
+            currentSettingsStr = newSettingsStr;
+            frameMode = settings.frame_mode || 'off';
+            frameTimerOn = parseInt(settings.frame_timer_on) || 1;
+            frameTimerOff = parseInt(settings.frame_timer_off) || 10;
+
+            clearTimeout(frameCycleTimeout);
+            const frameEl = document.getElementById('video-frame');
+            const overlayEl = document.getElementById('overlay');
+            const videoEl = document.getElementById('video-player');
+
+            if (settings.frame_updated_at) {
+                const currentSrc = frameEl.getAttribute('src');
+                const baseSrc = currentSrc.split('?')[0];
+                frameEl.setAttribute('src', baseSrc + '?v=' + settings.frame_updated_at);
+            }
+
+            if (frameMode === 'on') {
+                frameEl.style.display = 'block';
+                overlayEl.style.display = 'none';
+                videoEl.classList.add('video-framed');
+            } else if (frameMode === 'off') {
+                frameEl.style.display = 'none';
+                overlayEl.style.display = 'flex';
+                videoEl.classList.remove('video-framed');
+            } else if (frameMode === 'timer') {
+                runFrameTimerCycle();
+            }
+        }
+
+        function runFrameTimerCycle() {
+            const frameEl = document.getElementById('video-frame');
+            const overlayEl = document.getElementById('overlay');
+            const videoEl = document.getElementById('video-player');
+
+            // Show frame, hide overlay
+            frameEl.style.display = 'block';
+            overlayEl.style.display = 'none';
+            videoEl.classList.add('video-framed');
+
+            // Hide after frameTimerOn minutes
+            frameCycleTimeout = setTimeout(() => {
+                frameEl.style.display = 'none';
+                overlayEl.style.display = 'flex';
+                videoEl.classList.remove('video-framed');
+
+                // Show again after frameTimerOff minutes
+                frameCycleTimeout = setTimeout(() => {
+                    runFrameTimerCycle();
+                }, frameTimerOff * 60 * 1000);
+
+            }, frameTimerOn * 60 * 1000);
+        }
+
         // Fetch channel info
         function fetchChannelInfo() {
             fetch('admin/api.php?action=get_channel')
@@ -183,6 +287,10 @@
                 .then(data => {
                     if (data.status === 'ok') {
                         channelNameEl.textContent = data.data.channel_name;
+
+                        if (data.data.settings) {
+                            applyFrameSettings(data.data.settings);
+                        }
 
                         // Check if channel changed
                         if (lastUpdate && lastUpdate !== data.data.updated_at && data.data.stream_changed) {
@@ -192,9 +300,9 @@
                             }, 5000);
                         } else {
                             lastUpdate = data.data.updated_at;
-                            // Initialize player with real URL on first load
+                            // Initialize player with proxy_stream.php to track sessions
                             if (!streamSource) {
-                                streamSource = data.data.stream_url;
+                                streamSource = 'proxy_stream.php';
                                 initPlayer(streamSource);
                             }
                         }
