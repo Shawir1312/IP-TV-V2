@@ -143,6 +143,7 @@
         <div id="overlay">
             <span class="live-badge">LIVE</span>
             <span id="channel-name">Memuat Channel...</span>
+            <button id="fullscreen-btn" style="background: rgba(255,255,255,0.2); color: white; border: 1px solid #fff; padding: 2px 8px; cursor: pointer; border-radius: 4px; margin-left: 10px; font-size: 14px;">⛶ Fullscreen</button>
         </div>
         <div id="notification">
             <h3>⚠️ Stream Diperbarui</h3>
@@ -156,10 +157,39 @@
         const video = document.getElementById('video-player');
         const channelNameEl = document.getElementById('channel-name');
         const notification = document.getElementById('notification');
+        const fullscreenBtn = document.getElementById('fullscreen-btn');
         let currentUrl = '';
         let lastUpdate = '';
         let streamSource = '';
         let sessionToken = '';
+
+        // Prevent pausing for live stream
+        video.addEventListener('pause', () => {
+            video.play().catch(e => console.log('Autoplay prevented', e));
+        });
+
+        // Auto Fullscreen is mostly blocked without user interaction.
+        // We add a button and also try to request fullscreen on the first click anywhere on the page.
+        function openFullscreen() {
+            const elem = document.documentElement;
+            if (elem.requestFullscreen) {
+                elem.requestFullscreen().catch(err => console.log(err));
+            } else if (elem.webkitRequestFullscreen) { /* Safari */
+                elem.webkitRequestFullscreen().catch(err => console.log(err));
+            } else if (elem.msRequestFullscreen) { /* IE11 */
+                elem.msRequestFullscreen().catch(err => console.log(err));
+            }
+        }
+
+        fullscreenBtn.addEventListener('click', () => {
+            openFullscreen();
+        });
+
+        // Try to trigger fullscreen on first interaction
+        document.body.addEventListener('click', function onFirstClick() {
+            openFullscreen();
+            document.body.removeEventListener('click', onFirstClick);
+        });
 
         function getCookie(name) {
             const value = `; ${document.cookie}`;
@@ -167,31 +197,82 @@
             if (parts.length === 2) return parts.pop().split(';').shift();
         }
 
+        let hlsInstance = null;
+        let mpegtsInstance = null;
+
+        function softRefreshPlayer() {
+            console.log('Soft refreshing player...');
+            if (hlsInstance) {
+                hlsInstance.destroy();
+                hlsInstance = null;
+            }
+            if (mpegtsInstance) {
+                mpegtsInstance.destroy();
+                mpegtsInstance = null;
+            }
+            video.src = '';
+            video.load();
+            
+            // Re-initialize player
+            initPlayer(streamSource);
+        }
+
+        // Auto Refresh on Long Buffering (soft refresh to keep fullscreen)
+        let bufferingTimeout;
+        video.addEventListener('waiting', () => {
+            console.log('Video buffering...');
+            bufferingTimeout = setTimeout(() => {
+                console.log('Buffering for 30s, performing soft refresh...');
+                softRefreshPlayer();
+            }, 30000); // 30 seconds timeout
+        });
+
+        video.addEventListener('playing', () => {
+            clearTimeout(bufferingTimeout);
+        });
+
         // Initialize Player
         function initPlayer(url) {
             // Check if stream is m3u8 (HLS) or raw TS/HTTP
             // For proxy_stream.php, we'll try native playback first, then HLS, then MPEG-TS
             if (Hls.isSupported()) {
-                const hls = new Hls();
-                hls.loadSource(streamSource);
-                hls.attachMedia(video);
-                hls.on(Hls.Events.MANIFEST_PARSED, function () {
+                hlsInstance = new Hls({
+                    maxBufferLength: 120,          // Simpan buffer sampai 2 menit
+                    maxMaxBufferLength: 600,       // Kapasitas RAM maksimal
+                    liveSyncDurationCount: 4,      // Mundur 4 segment dari live edge
+                    liveMaxLatencyDurationCount: 10,
+                    enableWorker: true,
+                    lowLatencyMode: false
+                });
+                hlsInstance.loadSource(streamSource);
+                hlsInstance.attachMedia(video);
+                hlsInstance.on(Hls.Events.MANIFEST_PARSED, function (event, data) {
+                    let highestLevel = -1;
+                    let maxBitrate = 0;
+                    if (data && data.levels) {
+                        data.levels.forEach((level, index) => {
+                            if (level.bitrate > maxBitrate) {
+                                maxBitrate = level.bitrate;
+                                highestLevel = index;
+                            }
+                        });
+                    }
+                    if (highestLevel !== -1) hlsInstance.currentLevel = highestLevel;
                     video.play().catch(e => console.log('Autoplay prevented', e));
                 });
-                hls.on(Hls.Events.ERROR, function (event, data) {
+                hlsInstance.on(Hls.Events.ERROR, function (event, data) {
                     if (data.fatal) {
                         switch (data.type) {
                             case Hls.ErrorTypes.NETWORK_ERROR:
-                                // try to recover network error
                                 console.log('fatal network error encountered, try to recover');
-                                hls.startLoad();
+                                hlsInstance.startLoad();
                                 break;
                             case Hls.ErrorTypes.MEDIA_ERROR:
                                 console.log('fatal media error encountered, try to recover');
-                                hls.recoverMediaError();
+                                hlsInstance.recoverMediaError();
                                 break;
                             default:
-                                hls.destroy();
+                                softRefreshPlayer();
                                 break;
                         }
                     }
@@ -204,14 +285,14 @@
                 });
             } else if (mpegts.getFeatureList().mseLivePlayback) {
                 // Fallback for raw MPEG-TS over HTTP
-                const player = mpegts.createPlayer({
+                mpegtsInstance = mpegts.createPlayer({
                     type: 'mse',
                     isLive: true,
                     url: streamSource
                 });
-                player.attachMediaElement(video);
-                player.load();
-                player.play().catch(e => console.log('Autoplay prevented', e));
+                mpegtsInstance.attachMediaElement(video);
+                mpegtsInstance.load();
+                mpegtsInstance.play().catch(e => console.log('Autoplay prevented', e));
             } else {
                 video.src = streamSource;
             }
