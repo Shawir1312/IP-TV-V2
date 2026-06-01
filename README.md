@@ -1,15 +1,15 @@
-# S.NET TV (IP-TV Player & Management)
+# S.NET TV V2 (IP-TV Player & Management)
 
-Platform streaming IP-TV dan panel manajemen berbasis web. Aplikasi ini memungkinkan administrator untuk mengelola channel IPTV, mengatur sumber stream melalui proxy bawaan, dan memberikan pengalaman menonton yang lancar melalui web player bagi pengguna.
+Platform streaming IP-TV dan panel manajemen berbasis web. Aplikasi ini memungkinkan administrator untuk mengelola channel IPTV, mengatur sumber stream melalui proxy bawaan, dan memberikan pengalaman menonton yang super stabil di berbagai perangkat (Smart TV, Mobile, PC).
 
-## Fitur Utama
+## Fitur Utama (V2 Updates)
 
-- **Web Player**: Pemutar video bawaan yang menggunakan `hls.js` dan `mpegts.js` untuk pemutaran stream HLS (`.m3u8`) dan format mentah MPEG-TS dengan stabil.
-- **Admin Panel**: Kelola channel yang aktif, ganti stream secara *real-time*, dan atur pengaturan sistem.
-- **Pembaruan Real-Time**: Player mendeteksi secara otomatis saat admin mengganti channel yang sedang aktif dan akan memuat ulang stream tanpa perlu *refresh* manual dari sisi pengguna.
-- **Pelacakan Sesi (Session Tracking)**: Sistem *heartbeat* (ping) bawaan untuk melacak sesi penonton yang sedang aktif.
-- **Stream Proxy**: Termasuk proxy stream berbasis PHP (`proxy_stream.php`) untuk melewati batasan CORS dan menyembunyikan URL asli dari stream.
-- **M3U Parser**: Utilitas untuk membaca/parsing *playlist* M3U dan memvalidasi stream IP/TS.
+- **CDN-Style Stream Proxy**: Termasuk proxy stream berbasis PHP (`proxy_stream.php`) dengan *startup buffer delay* otomatis (hingga 6MB / ~30 detik). Fitur ini menabung video di sisi server untuk memberikan pengalaman anti-sendat dan anti-buffering pada klien.
+- **Soft Refresh Otomatis**: Jika pemutar mendeteksi buffering parah dari sumber (lebih dari 30 detik), player akan me-restart mesin pemutaran (`hls.js`/`mpegts.js`) di latar belakang tanpa me-refresh halaman utama, sehingga mode *Fullscreen* di Smart TV tetap terjaga.
+- **Smart TV & Mobile Anti-Pause**: Tampilan mendukung kontrol *fullscreen* bawaan HP/TV, namun dilengkapi skrip pengaman (Anti-Pause) untuk memastikan tayangan *Live* tidak terhenti karena ketidaksengajaan klik.
+- **Pembaruan Live**: Player mendeteksi secara otomatis saat admin mengganti channel aktif dan akan memuat ulang tayangan tanpa *refresh* manual.
+- **Pelacakan Sesi Real-Time**: Sistem *heartbeat* bawaan untuk melacak penonton yang sedang aktif dan mencabut akses sesi yang tidak valid.
+- **M3U Parser & Validator**: Utilitas khusus untuk mengolah *playlist* M3U dari server luar.
 
 ## Struktur Direktori
 
